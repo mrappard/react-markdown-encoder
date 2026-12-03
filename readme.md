@@ -25,6 +25,18 @@ npm install react-markdown-encoder
 
 ## Local Testing
 
+For a quick look without another app, run the dev playground (`playground/`,
+not published to npm):
+
+```sh
+npm run dev
+```
+
+It renders markdown with the source in `lib/` (edits hot-reload), lets you
+switch component, encoding, channels and parity, highlights every hidden or
+restyled character, and shows what `recoverHiddenText` recovers from the HTML,
+the page text, copied text, and each v2 channel.
+
 When testing with `yalc`, publish the package and then run your package manager
 in the consuming app so runtime dependencies are installed there:
 
