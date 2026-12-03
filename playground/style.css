@@ -1,0 +1,167 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+body {
+  margin: 0;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 380px) 1fr;
+  min-height: 100vh;
+}
+
+.controls {
+  border-right: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-height: 100vh;
+  overflow: auto;
+  padding: 1rem;
+  position: sticky;
+  top: 0;
+}
+
+.controls h1 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+
+.controls h2 {
+  font-size: 0.95rem;
+  margin: 0.5rem 0 0.25rem;
+}
+
+.hint {
+  margin: -0.5rem 0 0;
+  opacity: 0.6;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.85rem;
+  gap: 0.25rem;
+}
+
+label.inline {
+  align-items: center;
+  flex-direction: row;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+textarea {
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+}
+
+fieldset {
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+fieldset:disabled {
+  opacity: 0.5;
+}
+
+dl {
+  display: grid;
+  font-size: 0.85rem;
+  gap: 0.1rem 0.5rem;
+  margin: 0;
+}
+
+dt {
+  opacity: 0.7;
+}
+
+dd {
+  font-family: ui-monospace, monospace;
+  margin: 0 0 0.4rem;
+  overflow-wrap: anywhere;
+}
+
+dd.hit {
+  color: #1a7f37;
+}
+
+dd.miss {
+  color: #cf222e;
+}
+
+.counts {
+  font-size: 0.85rem;
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+main {
+  min-width: 0;
+  padding: 1rem 2rem;
+}
+
+.toolbar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.legend {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.preview {
+  max-width: 50rem;
+}
+
+.marks {
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+}
+
+mark {
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+mark.vs {
+  background: #ffd8a8;
+  color: #7a3e00;
+  font-size: 0.7em;
+}
+
+mark.nbsp {
+  background: #c3fae8;
+  color: #087f5b;
+}
+
+mark.glyph {
+  background: #ffc9c9;
+  color: #a51111;
+}
+
+mark.punct {
+  background: #d0bfff;
+  color: #3b1f7a;
+}
+
+.error {
+  color: #cf222e;
+  white-space: pre-wrap;
+}

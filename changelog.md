@@ -4,6 +4,32 @@
 
 All notable changes will be documented in this file.
 
+## Unreleased
+
+* Do not encode code (`pre`, `code`, `kbd`, `samp`) or raw-text elements
+  (`script`, `style`, `template`, `textarea`), so copied code and inline CSS
+  stay free of hidden characters.
+* Put one hidden byte after each grapheme cluster instead of each code point,
+  so emoji ZWJ sequences, keycaps and letters with combining accents stay
+  whole, and skip clusters that end in a pictographic emoji.
+* Keep the author’s own emoji presentation selectors when re-encoding.
+  `recoverHiddenText` reads the last selector of each run, which is unchanged
+  for text encoded by earlier versions.
+* Fix `MarkdownEncoderHooks` keeping the previous secret in its output after
+  `text` changed or was removed.
+* Add `encoding: 'v2'` (VSRMark v2), which hides `text` in punctuation style,
+  word spaces and emoji presentation across the whole document, with
+  Reed–Solomon error correction, instead of in variation selectors that
+  Unicode 18 says may be displayed.
+  Configure it with `encodingOptions`.
+  `recoverHiddenText` reads both encodings.
+* VSRMark v2: store UUIDs as 16 bytes instead of 36 characters, and use 2
+  bits per word space by default (`spaceBits`), so a 336-word essay that held
+  nothing now holds a UUID about 2.7 times over.
+* VSRMark v2: add an opt-in `homoglyphs` channel that swaps Latin letters for
+  look-alike Cyrillic letters (1 bit each); it survives copying and Unicode
+  normalization but breaks search and screen readers for the changed words.
+
 ## react-markdown-encoder 0.1.3 - 2026-11-15
 
 * Repeat the hidden block across each element’s visible text, so excerpts that
