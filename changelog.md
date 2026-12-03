@@ -4,6 +4,20 @@
 
 All notable changes will be documented in this file.
 
+## Unreleased
+
+* Do not encode code (`pre`, `code`, `kbd`, `samp`) or raw-text elements
+  (`script`, `style`, `template`, `textarea`), so copied code and inline CSS
+  stay free of hidden characters.
+* Put one hidden byte after each grapheme cluster instead of each code point,
+  so emoji ZWJ sequences, keycaps and letters with combining accents stay
+  whole, and skip clusters that end in a pictographic emoji.
+* Keep the author’s own emoji presentation selectors when re-encoding.
+  `recoverHiddenText` reads the last selector of each run, which is unchanged
+  for text encoded by earlier versions.
+* Fix `MarkdownEncoderHooks` keeping the previous secret in its output after
+  `text` changed or was removed.
+
 ## react-markdown-encoder 0.1.3 - 2026-11-15
 
 * Repeat the hidden block across each element’s visible text, so excerpts that

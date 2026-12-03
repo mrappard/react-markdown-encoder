@@ -270,6 +270,99 @@ test('MarkdownEncoder', async function (t) {
     }
   )
 
+  await t.test('should not encode code blocks or inline code', function () {
+    const markdown =
+      'This paragraph has enough visible carrier text for the payload and `someInlineCode()`.\n\n' +
+      '```js\nconst answer = computeTheAnswerToEverything(42)\n```\n\n' +
+      '    indented code block with enough text to carry the payload\n'
+    const markup = renderToStaticMarkup(
+      <MarkdownEncoder children={markdown} text="secret" />
+    )
+
+    assert.equal(recoverHiddenText(markup), 'secret')
+    assert.match(
+      markup,
+      /<pre><code class="language-js">const answer = computeTheAnswerToEverything\(42\)\n<\/code><\/pre>/
+    )
+    assert.match(
+      markup,
+      /<pre><code>indented code block with enough text to carry the payload\n<\/code><\/pre>/
+    )
+    assert.match(markup, /<code>someInlineCode\(\)<\/code>/)
+  })
+
+  await t.test('should not encode raw text elements', function () {
+    const css = 'p { color: rebeccapurple; margin: 0 auto; padding: 1em; }'
+    const markup = renderToStaticMarkup(
+      <MarkdownEncoder
+        children={'<style>' + css + '</style>'}
+        rehypePlugins={[rehypeRaw]}
+        text="secret"
+      />
+    )
+
+    assert.equal(markup, '<style>' + css + '</style>')
+  })
+
+  await t.test('should keep emoji and accents whole', function () {
+    const heart = '\u2764\uFE0F'
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'
+    const keycap = '1\uFE0F\u20E3'
+    const accent = 'e\u0301'
+    const markdown =
+      'Love ' +
+      heart +
+      ' and family ' +
+      family +
+      ' and caf' +
+      accent +
+      ' and ' +
+      keycap +
+      ' and sun \u2600 with enough carrier text for the payload.'
+    const markup = renderToStaticMarkup(
+      <MarkdownEncoder children={markdown} text="secret" />
+    )
+
+    assert.equal(recoverHiddenText(markup), 'secret')
+    assert.ok(markup.includes(family), 'ZWJ sequence stays contiguous')
+    assert.ok(markup.includes(accent), 'accent stays on its letter')
+    assert.ok(markup.includes(keycap), 'keycap stays contiguous')
+    assert.ok(markup.includes(heart), 'author’s FE0F stays on the heart')
+    assert.ok(
+      markup.includes('\u2600 '),
+      'no mark after an emoji without a selector'
+    )
+  })
+
+  await t.test('should re-encode its own output', function () {
+    const markdown =
+      'Love \u2764\uFE0F, with enough visible carrier text for the payload.'
+    const first = renderToStaticMarkup(
+      <MarkdownEncoder children={markdown} text="first" />
+    )
+    const text = first.slice('<p>'.length, -'</p>'.length)
+    const second = renderToStaticMarkup(
+      <MarkdownEncoder children={text} text="second" />
+    )
+
+    assert.equal(recoverHiddenText(first), 'first')
+    assert.equal(recoverHiddenText(second), 'second')
+    assert.ok(second.includes('\u2764\uFE0F'))
+    // A stray FE0F/FE0E after a letter is an old mark, not an emoji style.
+    const stray = renderToStaticMarkup(
+      <MarkdownEncoder
+        children={'a\uFE0Fb\uFE0E with enough visible carrier text here.'}
+        text="x"
+      />
+    )
+    assert.equal(recoverHiddenText(stray), 'x')
+    assert.doesNotMatch(
+      stray,
+      /[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]{2}/u,
+      'one selector per character'
+    )
+  })
+
   await t.test('should throw w/ `source`', function () {
     assert.throws(function () {
       // @ts-expect-error: check how the runtime handles untyped `source`.
@@ -1453,6 +1546,29 @@ test('MarkdownEncoderHooks', async function (t) {
       })
 
       assert.equal(recoverHiddenText(result.container.innerHTML), 'secret')
+    }
+  )
+
+  await t.test(
+    'should drop or replace the secret when `text` changes w/ `MarkdownEncoderHooks`',
+    async function () {
+      const markdown =
+        'This paragraph has enough visible carrier text for the hidden payload.'
+      const result = render(
+        <MarkdownEncoderHooks children={markdown} text="secret" />
+      )
+
+      await waitFor(function () {
+        assert.notEqual(result.container.innerHTML, '')
+      })
+
+      assert.equal(recoverHiddenText(result.container.innerHTML), 'secret')
+
+      result.rerender(<MarkdownEncoderHooks children={markdown} text="other" />)
+      assert.equal(recoverHiddenText(result.container.innerHTML), 'other')
+
+      result.rerender(<MarkdownEncoderHooks children={markdown} />)
+      assert.equal(result.container.innerHTML, '<p>' + markdown + '</p>')
     }
   )
 
