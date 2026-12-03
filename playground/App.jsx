@@ -23,6 +23,9 @@ const skippedSelector =
   'pre, code, kbd, samp, script, style, template, textarea'
 
 // Word spaces v2 may write, besides U+0020, with their marks-view labels.
+// Cyrillic letters the `homoglyphs` channel swaps in (real Cyrillic text is
+// highlighted too).
+const homoglyphs = new Set('асеіјорѕхуАВСЕНІЈКМОРЅТХ')
 const spaceVariants = new Map([
   ['\u00A0', 'U+00A0 no-break'],
   ['\u2005', 'U+2005 four-per-em'],
@@ -251,6 +254,7 @@ export function App() {
             <li>{counts.otherSpaces} four- / three-per-em spaces</li>
             <li>{counts.curly} curly quotes / apostrophes</li>
             <li>{counts.dashes} en / em dashes</li>
+            <li>{counts.homoglyphs} Cyrillic look-alike letters</li>
             <li>{[...rendered.text].length} code points total</li>
           </ul>
         </section>
@@ -284,7 +288,8 @@ export function App() {
           <span className="legend">
             <mark className="vs">◆</mark> selector{' '}
             <mark className="nbsp">·</mark> space variant{' '}
-            <mark className="punct">’</mark> curly / dash
+            <mark className="punct">’</mark> curly / dash{' '}
+            <mark className="glyph">а</mark> Cyrillic look-alike
           </span>
         </div>
         <article ref={previewRef} className="preview" hidden={showMarks}>
@@ -354,6 +359,13 @@ function Marks({text}) {
           ·
         </mark>
       )
+    } else if (homoglyphs.has(character)) {
+      const hex = character.codePointAt(0).toString(16).toUpperCase()
+      mark = (
+        <mark key={parts.length} className="glyph" title={'Cyrillic U+' + hex}>
+          {character}
+        </mark>
+      )
     } else if ('“”’–—'.includes(character)) {
       mark = (
         <mark key={parts.length} className="punct">
@@ -379,11 +391,19 @@ function Marks({text}) {
  * @param {string} text
  */
 function countMarks(text) {
-  const counts = {curly: 0, dashes: 0, nbsp: 0, otherSpaces: 0, selectors: 0}
+  const counts = {
+    curly: 0,
+    dashes: 0,
+    homoglyphs: 0,
+    nbsp: 0,
+    otherSpaces: 0,
+    selectors: 0
+  }
   for (const character of text) {
     if (selectorPattern.test(character)) counts.selectors++
     else if (character === '\u00A0') counts.nbsp++
     else if (spaceVariants.has(character)) counts.otherSpaces++
+    else if (homoglyphs.has(character)) counts.homoglyphs++
     else if ('“”’'.includes(character)) counts.curly++
     else if ('–—'.includes(character)) counts.dashes++
   }

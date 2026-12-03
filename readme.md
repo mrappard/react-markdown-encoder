@@ -248,13 +248,24 @@ It only changes style, never words:
 
 * `selectors` (8 bits per slot) - `'v1'`-style selector (off by default)
 
+* `homoglyphs` (1 bit per slot) - Latin letter vs the Cyrillic letter that
+  looks the same, such as `a` vs U+0430 (off by default); only in words with
+  at least one Latin letter that has no look-alike, never in tokens that look
+  like URLs, emails, paths, identifiers or numbers, and never before a
+  combining mark.
+  It survives copying and normalization like ordinary text, but search, spell
+  checking and screen readers no longer recognize the changed words,
+  confusable-character checks (UTS [#39](https://github.com/mrappard/react-markdown-encoder/issues/39)) and spam filters flag them, and a web
+  font without Cyrillic shows them in a fallback font
+
 * The whole document is one carrier, in document order.
 
 * Each channel carries the full frame (header, payload, CRC32 and Reed–Solomon
   parity), repeated across all its slots, so any one surviving channel is
   enough.
   `punctuation` survives Unicode normalization (NFKC); `spaces` survives
-  “smart quotes off”, but browsers copy a no-break space as a plain space.
+  “smart quotes off”, but browsers copy a no-break space as a plain space;
+  `homoglyphs` survives both, and copying.
 
 * The decoder majority-votes the aligned copies it finds, then corrects up to
   `parity / 2` damaged bytes.

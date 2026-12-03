@@ -30,6 +30,7 @@ import remarkGfm from 'remark-gfm'
 import remarkToc from 'remark-toc'
 import {visit} from 'unist-util-visit'
 import {
+  allChannels,
   decode as decodeV2,
   decodeChannels,
   encodeSegments,
@@ -2164,6 +2165,47 @@ test('VSRMark v2 (core)', async function (t) {
       'selectors channel decodes the empty secret'
     )
     assert.deepEqual(encodeSegments('', [{frozen: false, value: ''}]), [''])
+  })
+  await t.test('should hide bits in homoglyphs', function () {
+    const kept = [
+      'Москва',
+      'https://example.com/a',
+      'me@example.com',
+      'snake_case',
+      'v2',
+      'e.g.',
+      ' ace ',
+      'TAXES',
+      // Decomposed: `e` + U+0301 stays Latin so NFC keeps composing it.
+      'cafe\u0301'
+    ]
+    const value = (
+      'The value of doing something badly is that you learn ' +
+      kept.join(' ') +
+      ' and still ask why. '
+    ).repeat(8)
+    const [hidden] = encodeSegments('hi', [{frozen: false, value}], {
+      channels: ['homoglyphs']
+    })
+
+    assert.notEqual(hidden, value)
+    assert.equal(hidden.length, value.length)
+    assert.match(hidden, /[\u0400-\u04FF]/)
+    for (const word of kept) assert.ok(hidden.includes(word), word)
+    assert.deepEqual(decodeChannels(hidden), {homoglyphs: 'hi'})
+    // Copying, normalization and quote or space folding keep the letters.
+    assert.equal(
+      decodeV2(hidden.normalize('NFKC').replaceAll('\u00A0', ' ')),
+      'hi'
+    )
+    // Swaps change no word’s eligibility, so all channels together still work.
+    const [all] = encodeSegments('hi', [{frozen: false, value}], {
+      channels: allChannels
+    })
+    assert.deepEqual(decodeChannels(all).homoglyphs, 'hi')
+    // Not used unless asked for.
+    const [plain] = encodeSegments('hi', [{frozen: false, value}])
+    assert.doesNotMatch(plain.replaceAll('Москва', ''), /[\u0400-\u04FF]/)
   })
 })
 

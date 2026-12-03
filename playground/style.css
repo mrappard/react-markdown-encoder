@@ -151,6 +151,11 @@ mark.nbsp {
   color: #087f5b;
 }
 
+mark.glyph {
+  background: #ffc9c9;
+  color: #a51111;
+}
+
 mark.punct {
   background: #d0bfff;
   color: #3b1f7a;

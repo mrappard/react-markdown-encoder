@@ -26,6 +26,9 @@ All notable changes will be documented in this file.
 * VSRMark v2: store UUIDs as 16 bytes instead of 36 characters, and use 2
   bits per word space by default (`spaceBits`), so a 336-word essay that held
   nothing now holds a UUID about 2.7 times over.
+* VSRMark v2: add an opt-in `homoglyphs` channel that swaps Latin letters for
+  look-alike Cyrillic letters (1 bit each); it survives copying and Unicode
+  normalization but breaks search and screen readers for the changed words.
 
 ## react-markdown-encoder 0.1.3 - 2026-11-15
 
