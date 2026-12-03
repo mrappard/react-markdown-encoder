@@ -5,8 +5,15 @@ React component to render markdown with optional hidden Unicode text encoding.
 `react-markdown-encoder` is a fork of
 [`remarkjs/react-markdown`][react-markdown].
 It keeps the same safe markdown-to-React pipeline and adds a `text` prop.
-That prop can encode a hidden payload into rendered markdown elements with
-Unicode variation selectors.
+That prop hides a payload, such as a UUID, in the rendered text, using one of
+two encodings:
+
+* `'v1'` (default) - hidden bytes as Unicode variation selectors after visible
+  characters, one block per element
+* `'v2'` ([VSRMark v2][vsrmark-v2]) - hidden bits in style choices (curly vs
+  straight punctuation, space characters, emoji presentation and optionally
+  look-alike letters) across the whole document, with Reed–Solomon error
+  correction, for Unicode 18 renderers that may show stray variation selectors
 
 ## Features
 
@@ -14,7 +21,10 @@ Unicode variation selectors.
 * Compatible with remark and rehype plugins.
 * Supports custom React components for rendered markdown elements.
 * Optional hidden text encoding through the `text` prop.
-* Skips elements that do not have enough visible text to carry the payload.
+* `recoverHiddenText` reads either encoding back from HTML or copied text.
+* Never changes code (`pre`, `code`, `kbd`, `samp`) or raw-text elements, so
+  copied code stays clean.
+* Skips text that is too short to carry the payload.
 * ESM-only package for Node.js 16+ and modern bundlers.
 
 ## Install
@@ -94,9 +104,44 @@ createRoot(document.body).render(
 ```
 
 The visible output remains normal markdown-rendered React content.
-Hidden bytes are attached to visible characters as Unicode variation selectors.
+With the default `encoding: 'v1'`, hidden bytes are attached to visible
+characters as Unicode variation selectors.
 Elements that are too short, void elements such as `<hr>`, and elements without
 text children are left unchanged.
+
+Use VSRMark v2 instead, here with a UUID and the opt-in look-alike letters
+channel added to the defaults:
+
+```js
+<MarkdownEncoder
+  encoding="v2"
+  encodingOptions={{channels: ['punctuation', 'spaces', 'emoji', 'homoglyphs']}}
+  text="3f2b8c1e-9a4d-4e7b-b6f0-2d1c5a8e7f90"
+>
+  {markdown}
+</MarkdownEncoder>
+```
+
+Read it back from the page:
+
+```js
+import {recoverHiddenText} from 'react-markdown-encoder'
+
+recoverHiddenText(document.querySelector('article').innerHTML)
+// => '3f2b8c1e-9a4d-4e7b-b6f0-2d1c5a8e7f90'
+```
+
+### Choosing an encoding
+
+* `'v1'` holds the most data in the least text and works per element, but it
+  depends on variation selectors staying invisible, which Unicode 18 no longer
+  promises, and anything that strips them removes the payload.
+* `'v2'` needs more text (about 120 words for a UUID with the default
+  channels), but its marks are ordinary characters, any one channel is enough,
+  and damaged copies are voted out and corrected.
+  The `homoglyphs` channel survives the most (copying, normalization, quote
+  and space folding) but changes how search and screen readers see words, so
+  it is off by default.
 
 ## API
 
@@ -190,14 +235,17 @@ It adds:
 * `encoding` (`'v1'` or `'v2'`, default: `'v1'`) - how `text` is hidden; see
   [VSRMark v2][vsrmark-v2].
 * `encodingOptions` (`{channels?, parity?, spaceBits?}`, optional) - for
-  `encoding: 'v2'`: the channels to write (default:
+  `encoding: 'v2'`: the channels to write, from `'punctuation'`, `'spaces'`,
+  `'emoji'`, `'selectors'` and `'homoglyphs'` (default:
   `['punctuation', 'spaces', 'emoji']`), the number of Reed–Solomon parity
   bytes (even, 0 to 30, default: `8`), and bits per word space (`1` or `2`,
   default: `2`).
 
 ## Encoding Behavior
 
-The encoder builds a hidden payload block containing:
+### VSRMark v1
+
+With `encoding: 'v1'`, the encoder builds a hidden payload block containing:
 
 * magic bytes
 * version
@@ -255,8 +303,9 @@ It only changes style, never words:
   combining mark.
   It survives copying and normalization like ordinary text, but search, spell
   checking and screen readers no longer recognize the changed words,
-  confusable-character checks (UTS [#39](https://github.com/mrappard/react-markdown-encoder/issues/39)) and spam filters flag them, and a web
-  font without Cyrillic shows them in a fallback font
+  confusable-character checks ([Unicode Technical Standard 39][uts39]) and spam
+  filters flag them, and a web font without Cyrillic shows them in a fallback
+  font
 
 * The whole document is one carrier, in document order.
 
@@ -326,9 +375,10 @@ This package inherits the safe-by-default rendering model from
 `react-markdown`: it does not use `dangerouslySetInnerHTML`, and unsafe URL
 protocols are filtered by `defaultUrlTransform`.
 
-Hidden text encoding is not encryption.
-Treat encoded text as discoverable by anyone who knows to inspect Unicode
-variation selectors.
+Hidden text encoding is not encryption, and the payload is not signed.
+Treat encoded text as discoverable, and removable, by anyone who knows to
+inspect variation selectors (`'v1'`) or to normalize punctuation, spaces,
+emoji presentation and look-alike letters (`'v2'`).
 
 ## Fork Attribution
 
@@ -344,5 +394,7 @@ library.
 MIT
 
 [react-markdown]: https://github.com/remarkjs/react-markdown
+
+[uts39]: https://www.unicode.org/reports/tr39/
 
 [vsrmark-v2]: #vsrmark-v2
