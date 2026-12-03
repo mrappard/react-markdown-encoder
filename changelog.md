@@ -23,6 +23,9 @@ All notable changes will be documented in this file.
   Unicode 18 says may be displayed.
   Configure it with `encodingOptions`.
   `recoverHiddenText` reads both encodings.
+* VSRMark v2: store UUIDs as 16 bytes instead of 36 characters, and use 2
+  bits per word space by default (`spaceBits`), so a 336-word essay that held
+  nothing now holds a UUID about 2.7 times over.
 
 ## react-markdown-encoder 0.1.3 - 2026-11-15
 

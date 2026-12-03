@@ -1768,12 +1768,14 @@ function crc32(bytes) {
  *   Parity bytes.
  * @param {number | undefined} [crc]
  *   CRC to store instead of the right one.
+ * @param {number} [format=2]
+ *   Payload format.
  * @returns {Array<number>}
  *   Codeword.
  */
-function frame(payload, parity, crc) {
+function frame(payload, parity, crc, format = 2) {
   const data = new Uint8Array(payload.length + 6)
-  data[0] = 0x20 | (parity / 2)
+  data[0] = (format << 4) | (parity / 2)
   data[1] = payload.length
   data.set(payload, 2)
   new DataView(data.buffer).setUint32(
@@ -1827,7 +1829,7 @@ test('VSRMark v2', async function (t) {
     assert.notEqual(marked, plain)
     assert.equal(
       marked
-        .replaceAll(' ', ' ')
+        .replaceAll(/[\u00A0\u2004\u2005]/g, ' ')
         .replaceAll(/[“”]/g, '"')
         .replaceAll('’', "'")
         .replaceAll(/[–—]/g, '-'),
@@ -1888,6 +1890,71 @@ test('VSRMark v2', async function (t) {
 
     assert.deepEqual(decodeChannels(textOf(markup)), {emoji: 'hi'})
     assert.equal(recoverHiddenText(markup), 'hi')
+  })
+
+  await t.test('should store a UUID as 16 bytes', function () {
+    // 300 words: 299 word spaces.
+    const words = Array.from({length: 300}).fill('word').join(' ')
+    /**
+     * @param {string} secret
+     * @param {1 | 2} spaceBits
+     * @returns {string | undefined}
+     */
+    function roundTrip(secret, spaceBits) {
+      return recoverHiddenText(
+        renderToStaticMarkup(
+          <MarkdownEncoder
+            children={words}
+            encoding="v2"
+            encodingOptions={{spaceBits}}
+            text={secret}
+          />
+        )
+      )
+    }
+
+    // 1 bit per space: a 240-bit UUID frame fits, 36 text bytes (400) do not.
+    assert.equal(roundTrip(uuid, 1), uuid)
+    assert.equal(roundTrip('x'.repeat(36), 1), undefined)
+    // Case is kept: uppercase has its own format, mixed case stays text.
+    assert.equal(roundTrip(uuid.toUpperCase(), 1), uuid.toUpperCase())
+    const mixed = 'A' + uuid.slice(1)
+    assert.equal(roundTrip(mixed, 2), mixed)
+    assert.equal(
+      roundTrip('12345678-1234-1234-1234-123456789012', 1),
+      '12345678-1234-1234-1234-123456789012'
+    )
+  })
+
+  await t.test('should use 2 bits per space by default', function () {
+    const markdown = prose(40)
+    const two = renderToStaticMarkup(
+      <MarkdownEncoder children={markdown} encoding="v2" text={uuid} />
+    )
+    const one = renderToStaticMarkup(
+      <MarkdownEncoder
+        children={markdown}
+        encoding="v2"
+        encodingOptions={{spaceBits: 1}}
+        text={uuid}
+      />
+    )
+
+    assert.match(two, /[\u2004\u2005]/)
+    assert.doesNotMatch(one, /[\u2004\u2005]/)
+    assert.equal(decodeChannels(textOf(two)).spaces, uuid)
+    assert.equal(decodeChannels(textOf(one)).spaces, uuid)
+    assert.throws(function () {
+      renderToStaticMarkup(
+        <MarkdownEncoder
+          children={markdown}
+          encoding="v2"
+          // @ts-expect-error: check how the runtime handles an invalid value.
+          encodingOptions={{spaceBits: 3}}
+          text={uuid}
+        />
+      )
+    }, /Unexpected `spaceBits` 3, expected `1` or `2`/)
   })
 
   await t.test('should leave short documents alone', function () {
@@ -2025,7 +2092,16 @@ test('VSRMark v2 (core)', async function (t) {
     // Junk, a too-large header, and a truncated copy around it.
     assert.equal(
       decodeV2(
-        hideBytes([0x2f, 0xff, 0x20, 0x01, ...bytes, ...bytes.slice(0, 5)])
+        hideBytes([
+          0x2f,
+          0xff,
+          0x50,
+          0x01,
+          0x20,
+          0x01,
+          ...bytes,
+          ...bytes.slice(0, 5)
+        ])
       ),
       'hi'
     )
@@ -2040,6 +2116,11 @@ test('VSRMark v2 (core)', async function (t) {
   await t.test('should reject frames that do not check out', function () {
     // Wrong CRC.
     assert.equal(decodeV2(hideBytes(frame([0x68, 0x69], 4, 1))), undefined)
+    // A UUID format with the wrong length.
+    assert.equal(
+      decodeV2(hideBytes(frame([0x68, 0x69], 4, undefined, 3))),
+      undefined
+    )
     // Invalid UTF-8.
     assert.equal(decodeV2(hideBytes(frame([0xff, 0xfe], 4))), undefined)
     // Corrects to a different header than the one the scan read.

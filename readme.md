@@ -189,9 +189,11 @@ It adds:
   elements.
 * `encoding` (`'v1'` or `'v2'`, default: `'v1'`) - how `text` is hidden; see
   [VSRMark v2][vsrmark-v2].
-* `encodingOptions` (`{channels?, parity?}`, optional) - for `encoding: 'v2'`:
-  the channels to write (default: `['punctuation', 'spaces', 'emoji']`) and the
-  number of Reed–Solomon parity bytes (even, 0 to 30, default: `8`).
+* `encodingOptions` (`{channels?, parity?, spaceBits?}`, optional) - for
+  `encoding: 'v2'`: the channels to write (default:
+  `['punctuation', 'spaces', 'emoji']`), the number of Reed–Solomon parity
+  bytes (even, 0 to 30, default: `8`), and bits per word space (`1` or `2`,
+  default: `2`).
 
 ## Encoding Behavior
 
@@ -236,7 +238,10 @@ It only changes style, never words:
 * `punctuation` (1 bit per slot) - straight vs curly double-quote pair,
   straight vs curly apostrophe inside a word, en vs em dash between spaces
 
-* `spaces` (1 bit per slot) - space vs no-break space between two words
+* `spaces` (2 bits per slot) - the space between two words: normal, no-break
+  (U+00A0), four-per-em (U+2005) or three-per-em (U+2004); in common fonts at
+  16px they are within about 1.5px of a normal space, and only the no-break
+  space changes line wrapping; `spaceBits: 1` uses only normal vs no-break
 
 * `emoji` (1 bit per slot) - text vs emoji presentation selector on emoji
   that have both
@@ -260,9 +265,12 @@ It only changes style, never words:
   In copied plain text, code text interrupts the hidden data, so recovery
   needs one stretch without code that holds a whole copy.
 
-* A channel needs at least `(payloadBytes + 6 + parity) * 8` slots, so v2
-  suits longer documents: a 36-byte UUID needs 400 slots in one channel, and
-  an excerpt needs about twice that to be sure of one whole copy.
+* A channel needs at least `(payloadBytes + 6 + parity) * 8` bits, and an
+  excerpt about twice that to be sure of one whole copy.
+  A UUID (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`, all lowercase or all
+  uppercase) is stored as its 16 bytes, so it needs 240 bits: about 120 words
+  with 2-bit spaces, or 240 with `spaceBits: 1`.
+  Other text needs 8 bits per UTF-8 byte (a 36-character string needs 400).
   Payloads are limited to `249 − parity` bytes (241 by default).
 
 * Channels without room are left unchanged; if none has room, nothing is
