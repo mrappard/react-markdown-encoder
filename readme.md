@@ -242,8 +242,11 @@ It only changes style, never words:
 * The decoder majority-votes the aligned copies it finds, then corrects up to
   `parity / 2` damaged bytes.
 
-* Code is never changed, but its text still counts toward slot positions, so
-  hidden data lines up with what people copy from the page.
+* Code (and the other skipped elements) is left out of the carrier and never
+  changed.
+  `recoverHiddenText` drops those elements from HTML before decoding.
+  In copied plain text, code text interrupts the hidden data, so recovery
+  needs one stretch without code that holds a whole copy.
 
 * A channel needs at least `(payloadBytes + 6 + parity) * 8` slots, so v2
   suits longer documents: a 36-byte UUID needs 400 slots in one channel, and

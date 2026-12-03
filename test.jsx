@@ -1849,7 +1849,7 @@ test('VSRMark v2', async function (t) {
     assert.equal(recoverHiddenText(excerpt), uuid)
   })
 
-  await t.test('should not change code, but count its slots', function () {
+  await t.test('should leave code out of the carrier', function () {
     const code = "```js\nconst s = \"don't\" - 'x' ❤️ ☀\n```"
     const markdown =
       prose(60) + '\n\n' + code + '\n\n`a"b` and `c"d`\n\n' + prose(60)
@@ -1863,6 +1863,16 @@ test('VSRMark v2', async function (t) {
     assert.ok(markup.includes('<code>a&quot;b</code>'))
     assert.ok(markup.includes('<code>c&quot;d</code>'))
     assert.equal(recoverHiddenText(markup), uuid)
+
+    // Code after every paragraph, full of slot-like punctuation.
+    const dense = prose(120).replaceAll(
+      '\n\n',
+      '\n\n```js\nconst s = "don\'t" - "it\'s"\n```\n\n'
+    )
+    const denseMarkup = renderToStaticMarkup(
+      <MarkdownEncoder children={dense} encoding="v2" text={uuid} />
+    )
+    assert.equal(recoverHiddenText(denseMarkup), uuid)
   })
 
   await t.test('should support `encodingOptions`', function () {
@@ -2062,8 +2072,13 @@ test('VSRMark v2 (core)', async function (t) {
     assert.equal(values[1], segments[1].value)
     assert.equal(values[4], segments[4].value)
     assert.ok(values[5].startsWith(' ☝\u{1F3FD} ❤‍'))
+    const carrier = values
+      .filter(function (value, index) {
+        return !segments[index].frozen
+      })
+      .join('')
     assert.equal(
-      decodeV2(values.join('')),
+      decodeV2(carrier),
       '',
       'selectors channel decodes the empty secret'
     )
