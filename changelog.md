@@ -17,6 +17,12 @@ All notable changes will be documented in this file.
   for text encoded by earlier versions.
 * Fix `MarkdownEncoderHooks` keeping the previous secret in its output after
   `text` changed or was removed.
+* Add `encoding: 'v2'` (VSRMark v2), which hides `text` in punctuation style,
+  word spaces and emoji presentation across the whole document, with
+  Reed–Solomon error correction, instead of in variation selectors that
+  Unicode 18 says may be displayed.
+  Configure it with `encodingOptions`.
+  `recoverHiddenText` reads both encodings.
 
 ## react-markdown-encoder 0.1.3 - 2026-11-15
 

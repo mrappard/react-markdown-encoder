@@ -29,6 +29,13 @@ import rehypeStarryNight from 'rehype-starry-night'
 import remarkGfm from 'remark-gfm'
 import remarkToc from 'remark-toc'
 import {visit} from 'unist-util-visit'
+import {
+  decode as decodeV2,
+  decodeChannels,
+  encodeSegments,
+  rsDecode,
+  rsEncode
+} from './lib/vsrmark2.js'
 import MarkdownEncoder, {
   MarkdownEncoderAsync,
   MarkdownEncoderHooks,
@@ -1704,3 +1711,364 @@ class ErrorBoundary extends Component {
     error: undefined
   }
 }
+
+/* eslint-disable no-bitwise -- byte-level fixtures for VSRMark v2. */
+
+const uuid = '3f2b8c1e-9a4d-4e7b-b6f0-2d1c5a8e7f90'
+
+/**
+ * @param {number} count
+ *   Paragraphs.
+ * @returns {string}
+ *   Markdown prose with contractions, quotes and spaced dashes.
+ */
+function prose(count) {
+  const names = ['Ada', 'Grace', 'Linus', 'Ken']
+  /** @type {Array<string>} */
+  const paragraphs = []
+
+  for (let index = 0; index < count; index++) {
+    const name = names[index % names.length]
+    paragraphs.push(
+      name +
+        ' said "it\'s fine" - but ' +
+        name +
+        " didn't know why the cache isn't warm."
+    )
+  }
+
+  return paragraphs.join('\n\n')
+}
+
+/**
+ * @param {Uint8Array} bytes
+ *   Bytes.
+ * @returns {number}
+ *   CRC32.
+ */
+function crc32(bytes) {
+  let crc = 0xff_ff_ff_ff
+
+  for (const byte of bytes) {
+    crc ^= byte
+    for (let bit = 0; bit < 8; bit++) {
+      crc = crc & 1 ? 0xed_b8_83_20 ^ (crc >>> 1) : crc >>> 1
+    }
+  }
+
+  return (crc ^ 0xff_ff_ff_ff) >>> 0
+}
+
+/**
+ * Build a v2 frame by hand.
+ *
+ * @param {Array<number>} payload
+ *   Payload bytes.
+ * @param {number} parity
+ *   Parity bytes.
+ * @param {number | undefined} [crc]
+ *   CRC to store instead of the right one.
+ * @returns {Array<number>}
+ *   Codeword.
+ */
+function frame(payload, parity, crc) {
+  const data = new Uint8Array(payload.length + 6)
+  data[0] = 0x20 | (parity / 2)
+  data[1] = payload.length
+  data.set(payload, 2)
+  new DataView(data.buffer).setUint32(
+    2 + payload.length,
+    crc ?? crc32(data.subarray(0, 2 + payload.length))
+  )
+  return [...rsEncode(data, parity)]
+}
+
+/**
+ * @param {string} html
+ *   Rendered HTML.
+ * @returns {string}
+ *   Text a reader would copy.
+ */
+function textOf(html) {
+  const container = globalThis.document.createElement('div')
+  container.innerHTML = html
+  return container.textContent
+}
+
+test('VSRMark v2', async function (t) {
+  await t.test('should encode the whole document', function () {
+    const markup = renderToStaticMarkup(
+      <MarkdownEncoder children={prose(120)} encoding="v2" text={uuid} />
+    )
+
+    assert.doesNotMatch(markup, /[︀-️\u{E0100}-\u{E01EF}]/u)
+    assert.equal(recoverHiddenText(markup), uuid)
+    assert.equal(recoverHiddenText(textOf(markup)), uuid)
+    assert.deepEqual(decodeChannels(textOf(markup)), {
+      punctuation: uuid,
+      spaces: uuid
+    })
+    // Browsers copy NBSP as a plain space; punctuation still carries it.
+    assert.equal(recoverHiddenText(textOf(markup).replaceAll(' ', ' ')), uuid)
+    // Other character reference forms.
+    assert.equal(recoverHiddenText(markup.replaceAll('&#x27;', '&#39;')), uuid)
+  })
+
+  await t.test('should only change style, never words', function () {
+    const plain = textOf(
+      renderToStaticMarkup(<MarkdownEncoder children={prose(120)} />)
+    )
+    const marked = textOf(
+      renderToStaticMarkup(
+        <MarkdownEncoder children={prose(120)} encoding="v2" text={uuid} />
+      )
+    )
+
+    assert.notEqual(marked, plain)
+    assert.equal(
+      marked
+        .replaceAll(' ', ' ')
+        .replaceAll(/[“”]/g, '"')
+        .replaceAll('’', "'")
+        .replaceAll(/[–—]/g, '-'),
+      plain
+    )
+  })
+
+  await t.test('should recover from a long enough excerpt', function () {
+    const text = textOf(
+      renderToStaticMarkup(
+        <MarkdownEncoder children={prose(300)} encoding="v2" text={uuid} />
+      )
+    )
+    const characters = [...text]
+    const excerpt = characters
+      .slice(characters.length * 0.3, characters.length * 0.8)
+      .join('')
+
+    assert.equal(recoverHiddenText(excerpt), uuid)
+  })
+
+  await t.test('should not change code, but count its slots', function () {
+    const code = "```js\nconst s = \"don't\" - 'x' ❤️ ☀\n```"
+    const markdown =
+      prose(60) + '\n\n' + code + '\n\n`a"b` and `c"d`\n\n' + prose(60)
+    const markup = renderToStaticMarkup(
+      <MarkdownEncoder children={markdown} encoding="v2" text={uuid} />
+    )
+
+    assert.ok(
+      markup.includes('const s = &quot;don&#x27;t&quot; - &#x27;x&#x27; ❤️ ☀\n')
+    )
+    assert.ok(markup.includes('<code>a&quot;b</code>'))
+    assert.ok(markup.includes('<code>c&quot;d</code>'))
+    assert.equal(recoverHiddenText(markup), uuid)
+  })
+
+  await t.test('should support `encodingOptions`', function () {
+    const emoji = ['☀', '❤️', '⭐︎'].join(' ').repeat(100)
+    const markup = renderToStaticMarkup(
+      <MarkdownEncoder
+        children={emoji}
+        encoding="v2"
+        encodingOptions={{channels: ['emoji'], parity: 0}}
+        text="hi"
+      />
+    )
+
+    assert.deepEqual(decodeChannels(textOf(markup)), {emoji: 'hi'})
+    assert.equal(recoverHiddenText(markup), 'hi')
+  })
+
+  await t.test('should leave short documents alone', function () {
+    assert.equal(
+      renderToStaticMarkup(
+        <MarkdownEncoder children="It's short." encoding="v2" text={uuid} />
+      ),
+      '<p>It&#x27;s short.</p>'
+    )
+    assert.equal(
+      renderToStaticMarkup(<MarkdownEncoder children="a" encoding="v2" />),
+      '<p>a</p>'
+    )
+  })
+
+  await t.test('should support a plugin that replaces the root', function () {
+    const markup = renderToStaticMarkup(
+      <MarkdownEncoder
+        children="a"
+        encoding="v2"
+        rehypePlugins={[
+          function () {
+            return function () {
+              return {type: 'text', value: prose(120).replaceAll('\n\n', ' ')}
+            }
+          }
+        ]}
+        text="hi"
+      />
+    )
+
+    assert.equal(recoverHiddenText(markup), 'hi')
+  })
+
+  await t.test('should throw on bad options', function () {
+    assert.throws(function () {
+      renderToStaticMarkup(
+        // @ts-expect-error: check how the runtime handles an invalid value.
+        <MarkdownEncoder children="a" encoding="v3" text="hi" />
+      )
+    }, /Unexpected `encoding` prop `v3`/)
+    assert.throws(function () {
+      renderToStaticMarkup(
+        <MarkdownEncoder
+          children="a"
+          encoding="v2"
+          encodingOptions={{parity: 3}}
+          text="hi"
+        />
+      )
+    }, /Unexpected `parity` 3/)
+    assert.throws(function () {
+      renderToStaticMarkup(
+        <MarkdownEncoder children="a" encoding="v2" text={'x'.repeat(242)} />
+      )
+    }, /expected 241 UTF-8 bytes or fewer at parity 8/)
+  })
+
+  await t.test(
+    'should drop or replace the secret w/ `MarkdownEncoderHooks`',
+    async function () {
+      const markdown = prose(120)
+      const result = render(
+        <MarkdownEncoderHooks children={markdown} encoding="v2" text="one" />
+      )
+
+      await waitFor(function () {
+        assert.notEqual(result.container.innerHTML, '')
+      })
+
+      assert.equal(recoverHiddenText(result.container.innerHTML), 'one')
+
+      result.rerender(
+        <MarkdownEncoderHooks children={markdown} encoding="v2" text="two" />
+      )
+      assert.equal(recoverHiddenText(result.container.innerHTML), 'two')
+
+      result.rerender(<MarkdownEncoderHooks children={markdown} />)
+      assert.equal(recoverHiddenText(result.container.innerHTML), undefined)
+    }
+  )
+})
+
+test('VSRMark v2 (core)', async function (t) {
+  await t.test('should correct up to parity/2 byte errors', function () {
+    const data = new Uint8Array(40)
+    for (let index = 0; index < data.length; index++) {
+      data[index] = (index * 37 + 11) & 0xff
+    }
+
+    const code = rsEncode(data, 8)
+    const damaged = Uint8Array.from(code)
+    for (const p of [0, 9, 23, 47]) damaged[p] ^= 0x5a
+
+    assert.deepEqual(rsDecode(code, 8), data)
+    assert.deepEqual(rsDecode(damaged, 8), data)
+    assert.deepEqual(rsDecode(data, 0), data)
+
+    // Too many errors: every outcome but a wrong answer is fine.
+    let failures = 0
+    for (let seed = 1; seed < 200; seed++) {
+      const noisy = Uint8Array.from(code)
+      for (let k = 0; k < 6; k++) noisy[(seed * (k + 3) * 7) % 48] ^= seed
+      const result = rsDecode(noisy, 8)
+      if (result === undefined) failures++
+    }
+
+    assert.ok(failures > 150)
+
+    // Found by a random search: a locator with a leading zero coefficient that
+    // also corrects to a non-codeword, and a locator that is too long.
+    assert.equal(
+      rsDecode(
+        Uint8Array.from([
+          64, 0, 64, 0, 0, 0, 0, 0, 0, 64, 0, 0, 56, 0, 0, 0, 56, 0, 0, 0, 64,
+          0, 0, 64, 0, 0, 0, 0, 64, 0, 0, 0, 0, 64
+        ]),
+        2
+      ),
+      undefined
+    )
+    assert.equal(
+      rsDecode(
+        Uint8Array.from([0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 64, 0, 0]),
+        2
+      ),
+      undefined
+    )
+  })
+
+  await t.test('should read frames from any channel', function () {
+    const bytes = frame([0x68, 0x69], 4)
+
+    assert.equal(decodeChannels(hideBytes(bytes)).selectors, 'hi')
+    // Junk, a too-large header, and a truncated copy around it.
+    assert.equal(
+      decodeV2(
+        hideBytes([0x2f, 0xff, 0x20, 0x01, ...bytes, ...bytes.slice(0, 5)])
+      ),
+      'hi'
+    )
+    // Two copies that disagree: ties go to the copy where the scan started.
+    const second = [...bytes]
+    second[3] ^= 0xff
+    assert.equal(decodeV2(hideBytes([...bytes, ...second])), 'hi')
+    // Three copies: the majority wins.
+    assert.equal(decodeV2(hideBytes([...second, ...bytes, ...bytes])), 'hi')
+  })
+
+  await t.test('should reject frames that do not check out', function () {
+    // Wrong CRC.
+    assert.equal(decodeV2(hideBytes(frame([0x68, 0x69], 4, 1))), undefined)
+    // Invalid UTF-8.
+    assert.equal(decodeV2(hideBytes(frame([0xff, 0xfe], 4))), undefined)
+    // Corrects to a different header than the one the scan read.
+    const good = frame([0x68, 0x69], 8)
+    const shift = [...rsEncode(Uint8Array.from([1, 0, 0, 0, 0, 0, 0, 0]), 8)]
+    const other = good.map(function (byte, index) {
+      return byte ^ shift[index]
+    })
+    other[0] = good[0]
+    assert.equal(decodeV2(hideBytes(other)), undefined)
+    // Nothing at all.
+    assert.equal(decodeV2(''), undefined)
+    assert.equal(decodeV2(prose(10)), undefined)
+  })
+
+  await t.test('should find slots consistently', function () {
+    const segments = [
+      {frozen: false, value: "'s - start ️️ orphan "},
+      {frozen: true, value: 'frozen ❤ ⭐️ don\'t "q'},
+      {frozen: false, value: '" open'},
+      {frozen: false, value: ' "close'},
+      {frozen: true, value: '"'},
+      {frozen: false, value: ' ☝\u{1F3FD} ❤‍ x ©⃣ end -'}
+    ]
+    const values = encodeSegments('', segments, {
+      channels: ['punctuation', 'spaces', 'emoji', 'selectors'],
+      parity: 0
+    })
+
+    assert.equal(values[1], segments[1].value)
+    assert.equal(values[4], segments[4].value)
+    assert.ok(values[5].startsWith(' ☝\u{1F3FD} ❤‍'))
+    assert.equal(
+      decodeV2(values.join('')),
+      '',
+      'selectors channel decodes the empty secret'
+    )
+    assert.deepEqual(encodeSegments('', [{frozen: false, value: ''}]), [''])
+  })
+})
+
+/* eslint-enable no-bitwise */

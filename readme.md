@@ -138,7 +138,7 @@ import {MarkdownEncoderHooks} from 'react-markdown-encoder'
 ### `recoverHiddenText(text)`
 
 Recovers hidden text from rendered output, such as HTML or text copied from
-the page.
+the page, for either encoding.
 Returns the payload of the first complete, valid block, or `undefined` if there
 is none.
 
@@ -149,8 +149,10 @@ recoverHiddenText(document.querySelector('article').textContent)
 // => 'hidden payload'
 ```
 
-Any excerpt of at least `2 * blockLength - 1` characters from one element
-contains a complete block (see [Encoding Behavior](#encoding-behavior)).
+With `encoding: 'v1'`, any excerpt of at least `2 * blockLength - 1`
+characters from one element contains a complete block (see
+[Encoding Behavior](#encoding-behavior)).
+With `encoding: 'v2'`, see [VSRMark v2][vsrmark-v2].
 
 ### Options
 
@@ -173,6 +175,11 @@ It adds:
 
 * `text` (`string`, optional) - hidden text to encode into rendered markdown
   elements.
+* `encoding` (`'v1'` or `'v2'`, default: `'v1'`) - how `text` is hidden; see
+  [VSRMark v2][vsrmark-v2].
+* `encodingOptions` (`{channels?, parity?}`, optional) - for `encoding: 'v2'`:
+  the channels to write (default: `['punctuation', 'spaces', 'emoji']`) and the
+  number of Reed–Solomon parity bytes (even, 0 to 30, default: `8`).
 
 ## Encoding Behavior
 
@@ -189,7 +196,11 @@ visible character.
 Each block-level element, such as a paragraph, heading, list item or table
 cell, is one carrier.
 Its carrier text includes the text of its inline descendants (`strong`, `em`,
-`a`, `code` and so on), which are not encoded separately.
+`a` and so on), which are not encoded separately.
+Code (`pre`, `code`, `kbd`, `samp`) and raw-text elements (`script`, `style`,
+`template`, `textarea`) are never encoded.
+One hidden byte goes after each grapheme cluster, so emoji sequences and
+accented letters stay whole.
 Because one hidden byte needs one visible carrier character, an element must
 have enough visible text to hold the complete block.
 If it does not, or its text is only whitespace, the element is skipped.
@@ -202,6 +213,51 @@ This matches VSRMark’s `encodeRepeated`.
 
 Existing variation selectors in a text node are stripped before the current
 payload is encoded, which keeps repeated renders from stacking hidden data.
+
+### VSRMark v2
+
+Unicode 18.0 says a variation selector after a character it is not registered
+for should be displayed visibly, so `'v1'` marks may stop being invisible.
+`encoding: 'v2'` does not rely on them.
+It only changes style, never words:
+
+* `punctuation` (1 bit per slot) - straight vs curly double-quote pair,
+  straight vs curly apostrophe inside a word, en vs em dash between spaces
+
+* `spaces` (1 bit per slot) - space vs no-break space between two words
+
+* `emoji` (1 bit per slot) - text vs emoji presentation selector on emoji
+  that have both
+
+* `selectors` (8 bits per slot) - `'v1'`-style selector (off by default)
+
+* The whole document is one carrier, in document order.
+
+* Each channel carries the full frame (header, payload, CRC32 and Reed–Solomon
+  parity), repeated across all its slots, so any one surviving channel is
+  enough.
+  `punctuation` survives Unicode normalization (NFKC); `spaces` survives
+  “smart quotes off”, but browsers copy a no-break space as a plain space.
+
+* The decoder majority-votes the aligned copies it finds, then corrects up to
+  `parity / 2` damaged bytes.
+
+* Code is never changed, but its text still counts toward slot positions, so
+  hidden data lines up with what people copy from the page.
+
+* A channel needs at least `(payloadBytes + 6 + parity) * 8` slots, so v2
+  suits longer documents: a 36-byte UUID needs 400 slots in one channel, and
+  an excerpt needs about twice that to be sure of one whole copy.
+  Payloads are limited to `249 − parity` bytes (241 by default).
+
+* Channels without room are left unchanged; if none has room, nothing is
+  hidden.
+
+```js
+<MarkdownEncoder encoding="v2" text="hidden payload">
+  {markdown}
+</MarkdownEncoder>
+```
 
 ## Plugins And Components
 
@@ -254,3 +310,5 @@ library.
 MIT
 
 [react-markdown]: https://github.com/remarkjs/react-markdown
+
+[vsrmark-v2]: #vsrmark-v2
